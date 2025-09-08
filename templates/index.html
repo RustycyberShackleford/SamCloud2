@@ -1,0 +1,212 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SAM Mini API Demo</title>
+  <style>
+    :root {
+      --card-bg: #fff;
+      --card-border: #e5e7eb;
+      --muted: #6b7280;
+    }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 2rem; background:#fafafa; }
+    h1 { margin-bottom: 0.5rem; }
+    .panel { border: 1px solid var(--card-border); border-radius: 12px; padding: 1rem; margin: 1rem 0; background: var(--card-bg); }
+    label { display:block; margin-top: .5rem; font-size: 0.95rem; color: #111827; }
+    input { padding:.5rem .6rem; width: 320px; max-width: 100%; border:1px solid var(--card-border); border-radius:10px; }
+    button { padding:.55rem .9rem; margin-top:.75rem; cursor:pointer; border-radius:10px; border:1px solid var(--card-border); background:#111827; color:white; }
+    button.secondary { background:white; color:#111827; }
+    .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:1rem; }
+    .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap:1rem; margin-top:1rem; }
+    .card { border:1px solid var(--card-border); border-radius:12px; padding:1rem; background:var(--card-bg); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    .card h4 { margin:0 0 .5rem 0; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .kv { display:grid; grid-template-columns: 140px 1fr; gap:.35rem 1rem; margin:.6rem 0; }
+    .kv div { font-size:.92rem; }
+    .kv .k { color: var(--muted); }
+    .pill { display:inline-block; border:1px solid var(--card-border); padding:.2rem .5rem; border-radius:999px; font-size:.85rem; margin:.2rem .2rem .2rem 0; }
+    .toolbar { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+    .result-header { display:flex; justify-content:space-between; align-items:center; margin-top:1rem; }
+    details { margin-top:1rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .loadmore { margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>SAM Mini API Demo</h1>
+  <p class="meta">Use the forms to query the official SAM.gov APIs, then view results as clean tiles.</p>
+
+  <div class="row">
+    <div class="panel">
+      <h3>Entity Search</h3>
+      <label>Entity Name</label>
+      <input id="entName" placeholder="e.g., California Forestry Mitigation" />
+      <div class="toolbar">
+        <button onclick="doEntity()">Search Entity</button>
+        <button class="secondary" onclick="resetUI()">Clear</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Opportunities by NAICS</h3>
+      <label>NAICS</label>
+      <input id="naics" placeholder="e.g., 115310" />
+      <label>From (MM/DD/YYYY)</label>
+      <input id="from" placeholder="MM/DD/YYYY" />
+      <label>To (MM/DD/YYYY)</label>
+      <input id="to" placeholder="MM/DD/YYYY" />
+      <div class="toolbar">
+        <button onclick="doOpps()">Search Opportunities</button>
+        <button class="secondary" onclick="resetUI()">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="results"></div>
+
+  <details>
+    <summary>Show raw JSON debug</summary>
+    <pre id="raw">(empty)</pre>
+  </details>
+
+<script>
+  let lastOppQuery = null;
+
+  function resetUI(){
+    document.getElementById('results').innerHTML = "";
+    document.getElementById('raw').textContent = "(empty)";
+    lastOppQuery = null;
+  }
+
+  function safe(v){ return (v === undefined || v === null || v === "") ? "—" : v; }
+
+  function linksToHref(links){
+    try {
+      if (!links) return null;
+      // try array of rel/href dicts
+      if (Array.isArray(links)){
+        const ui = links.find(l => (l.rel||"").toLowerCase().includes("ui"));
+        if (ui && ui.href) return ui.href;
+        const self = links.find(l => (l.rel||"").toLowerCase().includes("self"));
+        if (self && self.href) return self.href;
+        if (links[0] && links[0].href) return links[0].href;
+      }
+      // try object map
+      if (links.href) return links.href;
+    } catch(e){}
+    return null;
+  }
+
+  function renderEntities(payload){
+    const root = document.getElementById('results');
+    root.innerHTML = "";
+    const total = payload.totalRecords || 0;
+    const header = document.createElement('div');
+    header.className = "result-header";
+    header.innerHTML = `<div><strong>${total}</strong> match(es)</div>`;
+    root.appendChild(header);
+
+    const grid = document.createElement('div');
+    grid.className = "cards";
+    root.appendChild(grid);
+
+    (payload.results || []).forEach(ent => {
+      const card = document.createElement('div');
+      card.className = "card";
+      const naicsPills = (ent.naics || []).slice(0,8).map(n => `<span class="pill">${n.code}${n.title?(" – "+n.title):""}</span>`).join(" ");
+      const phys = ent.physicalAddress || {};
+      card.innerHTML = `
+        <h4>${safe(ent.legalBusinessName)}</h4>
+        <div class="meta">${safe(phys.city)}, ${safe(phys.stateProvince)}, ${safe(phys.zipCode)}</div>
+        <div class="kv">
+          <div class="k">UEI</div><div>${safe(ent.ueiSAM)}</div>
+          <div class="k">CAGE</div><div>${safe(ent.cageCode)}</div>
+          <div class="k">Status</div><div>${safe(ent.registrationStatus)}</div>
+          <div class="k">Expires</div><div>${safe(ent.registrationExpirationDate)}</div>
+        </div>
+        ${naicsPills? `<div>${naicsPills}</div>` : ""}
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function renderOpps(payload){
+    const root = document.getElementById('results');
+    if (!lastOppQuery || lastOppQuery.offset === 0){
+      root.innerHTML = "";
+    }
+    const total = payload.totalRecords || 0;
+    if (!document.querySelector('.result-header')){
+      const header = document.createElement('div');
+      header.className = "result-header";
+      header.innerHTML = `<div><strong>${total}</strong> opportunity(ies)</div>`;
+      root.appendChild(header);
+    }
+
+    let grid = document.querySelector('.cards');
+    if (!grid){
+      grid = document.createElement('div');
+      grid.className = "cards";
+      root.appendChild(grid);
+    }
+
+    (payload.results || []).forEach(it => {
+      const card = document.createElement('div');
+      card.className = "card";
+      const href = linksToHref(it.links);
+      card.innerHTML = `
+        <h4>${safe(it.title)}</h4>
+        <div class="meta">${safe(it.agency)} ${it.office?(" • "+safe(it.office)):""}</div>
+        <div class="kv">
+          <div class="k">Solicitation</div><div>${safe(it.solicitationNumber)}</div>
+          <div class="k">Notice Type</div><div>${safe(it.noticeType)}</div>
+          <div class="k">Posted</div><div>${safe(it.postedDate)}</div>
+          <div class="k">Due</div><div>${safe(it.responseDeadLine)}</div>
+          <div class="k">NAICS</div><div>${safe(it.naics)}</div>
+          <div class="k">Set-Aside</div><div>${safe(it.setAside)}</div>
+          <div class="k">Place</div><div>${safe(it.placeOfPerformance)}, ${safe(it.state)} ${safe(it.zip)}</div>
+        </div>
+        ${href ? `<a href="${href}" target="_blank" rel="noopener">Open Notice</a>` : ""}
+      `;
+      grid.appendChild(card);
+    });
+
+    // Load more button
+    const existingBtn = document.getElementById('loadmore');
+    if (existingBtn) existingBtn.remove();
+    if (payload.nextOffset !== null && payload.nextOffset !== undefined){
+      const btn = document.createElement('button');
+      btn.id = 'loadmore';
+      btn.className = 'loadmore';
+      btn.textContent = 'Load more';
+      btn.onclick = () => doOpps(payload.nextOffset);
+      root.appendChild(btn);
+    }
+  }
+
+  async function doEntity(){
+    document.getElementById('raw').textContent = "(loading entity...)";
+    const name = document.getElementById('entName').value.trim();
+    if(!name){ alert('Enter a name'); return; }
+    const res = await fetch(`/search_entity?name=${encodeURIComponent(name)}`);
+    const data = await res.json();
+    document.getElementById('raw').textContent = JSON.stringify(data, null, 2);
+    renderEntities(data);
+  }
+
+  async function doOpps(offset=0){
+    const naics = document.getElementById('naics').value.trim();
+    const f = document.getElementById('from').value.trim();
+    const t = document.getElementById('to').value.trim();
+    if(!naics || !f || !t){ alert('Enter NAICS, From, and To'); return; }
+    lastOppQuery = {naics, from:f, to:t, offset};
+    const url = `/search_opportunities?naics=${encodeURIComponent(naics)}&from=${encodeURIComponent(f)}&to=${encodeURIComponent(t)}&offset=${offset}&limit=50`;
+    const res = await fetch(url);
+    const data = await res.json();
+    document.getElementById('raw').textContent = JSON.stringify(data, null, 2);
+    renderOpps(data);
+  }
+</script>
+</body>
+</html>
